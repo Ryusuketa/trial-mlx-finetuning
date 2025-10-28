@@ -24,7 +24,8 @@ copy the safetensors from this dir to current dir.
     --limit-eval 64 \
     --iters 30 \
     --batch-size 2 \
-    --output-dir runs/smoke
+    --output-dir runs/smoke \
+    --finetune-mode lora
   ```
 
 - Resume a longer LoRA run and keep validation enabled:
@@ -35,8 +36,21 @@ copy the safetensors from this dir to current dir.
     --iters 500 \
     --learning-rate 5e-5 \
     --num-layers 16 \
+    --finetune-mode lora \
     --resume-adapter runs/smoke \
     --output-dir runs/full
+  ```
+
+- Full-parameter fine-tune on the top 24 transformer blocks:
+  ```
+  uv run python main.py \
+    --model ./models/gpt-oss-20b-mlx \
+    --batch-size 2 \
+    --iters 200 \
+    --learning-rate 2e-5 \
+    --num-layers 24 \
+    --finetune-mode full \
+    --output-dir runs/full-top24
   ```
 
 - Generate trial prompts after fine-tuning (uses adapters from `runs/full`):

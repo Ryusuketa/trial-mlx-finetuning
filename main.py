@@ -88,6 +88,13 @@ def parse_args() -> argparse.Namespace:
         help="Directory where adapter weights and configs are stored.",
     )
     parser.add_argument(
+        "--finetune-mode",
+        type=str,
+        choices=("lora", "full"),
+        default="lora",
+        help="Fine-tuning strategy: 'lora' for adapter training, 'full' to unfreeze transformer blocks.",
+    )
+    parser.add_argument(
         "--batch-size",
         type=int,
         default=4,
@@ -133,7 +140,7 @@ def parse_args() -> argparse.Namespace:
         "--num-layers",
         type=int,
         default=-1,
-        help="Number of transformer blocks (from the top) to adapt with LoRA. Use -1 for all.",
+        help="Number of transformer blocks (from the top) to train. Applies to LoRA injection and partial full fine-tuning. Use -1 for all.",
     )
     parser.add_argument(
         "--lora-rank",
@@ -296,19 +303,41 @@ def prepare_model(args):
     model, tokenizer = load_model(args.model, tokenizer_config={"trust_remote_code": True})
     model.freeze()
 
+    if args.num_layers != -1 and args.num_layers <= 0:
+        raise ValueError("--num-layers must be > 0 or -1 to indicate all layers.")
+
+    if args.num_layers != -1 and not hasattr(model, "layers"):
+        raise AttributeError(
+            "The loaded model does not expose a 'layers' attribute required for selective fine-tuning."
+        )
+
     lora_config = {
         "rank": args.lora_rank,
         "dropout": args.lora_dropout,
         "scale": args.lora_alpha,
     }
 
-    print("Injecting LoRA adapters...")
-    linear_to_lora_layers(
-        model,
-        num_layers=args.num_layers,
-        config=lora_config,
-        use_dora=False,
-    )
+    if args.finetune_mode == "lora":
+        print("Injecting LoRA adapters...")
+        linear_to_lora_layers(
+            model,
+            num_layers=args.num_layers,
+            config=lora_config,
+            use_dora=False,
+        )
+    else:
+        if args.num_layers == -1:
+            print("Enabling full-parameter training (all layers).")
+            model.unfreeze()
+        else:
+            print(f"Enabling full-parameter training on top {args.num_layers} layers.")
+            for layer in model.layers[-args.num_layers :]:
+                layer.unfreeze()
+            if hasattr(model, "head"):
+                model.head.unfreeze()
+            if hasattr(model, "lm_head"):
+                model.lm_head.unfreeze()
+
     print_trainable_parameters(model)
 
     if args.resume_adapter:
@@ -356,6 +385,7 @@ def main():
         "steps_per_eval": args.steps_per_eval,
         "steps_per_save": args.steps_per_save,
         "num_layers": args.num_layers,
+        "finetune_mode": args.finetune_mode,
         "lora_rank": args.lora_rank,
         "lora_alpha": args.lora_alpha,
         "lora_dropout": args.lora_dropout,
